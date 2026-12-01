@@ -150,6 +150,17 @@ class ApiRequest {
     );
   }
 
+  /// 创建接口副本（始终分配全新的唯一 ID，避免与原请求产生 ID 冲突）
+  ApiRequest duplicate({String? name}) {
+    final trimmedName = name?.trim();
+    return copyWith(
+      id: const Uuid().v4(),
+      name: (trimmedName != null && trimmedName.isNotEmpty)
+          ? trimmedName
+          : '${this.name} - 副本',
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,

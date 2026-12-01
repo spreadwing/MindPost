@@ -120,6 +120,9 @@ class Workspace {
   AiConfig aiConfig;
   S3SyncConfig s3Config;
 
+  /// 非持久化标记：加载反序列化时是否自动修复过重复节点 ID
+  bool hasRepairedDuplicateIds = false;
+
   static const List<String> defaultRightSidebarTools = [
     'curl',
   ];
@@ -186,6 +189,88 @@ class Workspace {
       }
     }
     return null;
+  }
+
+  /// 检查并自动修复工作区内重复或为空的节点 ID（集合、目录、请求）
+  /// 首次出现的节点保留原 ID，后续冲突节点分配新 UUID；返回是否执行过修复。
+  bool deduplicateNodeIds() {
+    const uuid = Uuid();
+    final seenContainerIds = <String>{};
+    final seenRequestIds = <String>{};
+    var repaired = false;
+
+    String nextUniqueId(Set<String> seen) {
+      String candidate;
+      do {
+        candidate = uuid.v4();
+      } while (!seen.add(candidate));
+      return candidate;
+    }
+
+    void deduplicateRequests(
+      List<ApiRequest> requests,
+      String activeColId,
+      String oldColId,
+      bool colIdChanged,
+    ) {
+      for (var i = 0; i < requests.length; i++) {
+        final req = requests[i];
+        final reqId = req.id.trim();
+        final needsNewId = reqId.isEmpty || !seenRequestIds.add(reqId);
+        final needsColSync = colIdChanged &&
+            (req.collectionId.isEmpty || req.collectionId == oldColId);
+
+        if (needsNewId) {
+          final newId = nextUniqueId(seenRequestIds);
+          requests[i] = req.copyWith(
+            id: newId,
+            collectionId: needsColSync ? activeColId : req.collectionId,
+          );
+          repaired = true;
+        } else if (needsColSync) {
+          req.collectionId = activeColId;
+          repaired = true;
+        }
+      }
+    }
+
+    void deduplicateFolders(
+      List<ApiFolder> folders,
+      String activeColId,
+      String oldColId,
+      bool colIdChanged,
+    ) {
+      for (var i = 0; i < folders.length; i++) {
+        var folder = folders[i];
+        final folderId = folder.id.trim();
+        if (folderId.isEmpty || !seenContainerIds.add(folderId)) {
+          final newId = nextUniqueId(seenContainerIds);
+          folder = folder.copyWith(id: newId);
+          folders[i] = folder;
+          repaired = true;
+        }
+        deduplicateRequests(folder.requests, activeColId, oldColId, colIdChanged);
+        deduplicateFolders(folder.folders, activeColId, oldColId, colIdChanged);
+      }
+    }
+
+    for (var i = 0; i < collections.length; i++) {
+      var col = collections[i];
+      final oldColId = col.id;
+      final trimmedColId = oldColId.trim();
+      var colIdChanged = false;
+      if (trimmedColId.isEmpty || !seenContainerIds.add(trimmedColId)) {
+        final newId = nextUniqueId(seenContainerIds);
+        col = col.copyWith(id: newId);
+        collections[i] = col;
+        colIdChanged = true;
+        repaired = true;
+      }
+      deduplicateRequests(col.requests, col.id, oldColId, colIdChanged);
+      deduplicateFolders(col.folders, col.id, oldColId, colIdChanged);
+    }
+
+    return repaired;
   }
 
   /// 获取严格按调用时间倒序排列（最新调用排在最上方）且同一接口去重的历史记录列表
@@ -269,7 +354,7 @@ class Workspace {
       }
     }
 
-    return Workspace(
+    final workspace = Workspace(
       id: json['id'] as String? ?? const Uuid().v4(),
       name: json['name'] as String? ?? '默认工作区',
       description: json['description'] as String? ?? '',
@@ -314,6 +399,8 @@ class Workspace {
           ? S3SyncConfig.fromJson(json['s3Config'] as Map<String, dynamic>)
           : S3SyncConfig(),
     );
+    workspace.hasRepairedDuplicateIds = workspace.deduplicateNodeIds();
+    return workspace;
   }
 
   /// 创建内置演示工作区

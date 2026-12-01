@@ -851,10 +851,7 @@ class ApiTreeViewState extends State<ApiTreeView> {
     if (val == 'open') {
       widget.onRequestSelected(req);
     } else if (val == 'clone') {
-      final cloned = req.copyWith(
-        id: null,
-        name: '${req.name} - 副本',
-      );
+      final cloned = req.duplicate();
       if (parent is ApiContainer) {
         parent.requests.add(cloned);
       }

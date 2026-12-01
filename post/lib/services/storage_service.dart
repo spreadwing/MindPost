@@ -79,6 +79,9 @@ class StorageService {
         if (localS3Config != null && localS3Config.isConfigured) {
           ws.s3Config = localS3Config;
         }
+        if (ws.hasRepairedDuplicateIds) {
+          await saveWorkspace(ws);
+        }
         return ws;
       }
     } catch (_) {

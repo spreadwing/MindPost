@@ -1458,12 +1458,7 @@ class McpServerService {
       }
 
       final newNameArg = (arguments['new_name'] as String?)?.trim();
-      final duplicated = loc.request.copyWith(
-        id: const Uuid().v4(),
-        name: (newNameArg != null && newNameArg.isNotEmpty)
-            ? newNameArg
-            : '${loc.request.name} - 副本',
-      );
+      final duplicated = loc.request.duplicate(name: newNameArg);
 
       final targetColId = (arguments['target_collection_id'] as String?)?.trim();
       final targetFolderId = (arguments['target_folder_id'] as String?)?.trim();
